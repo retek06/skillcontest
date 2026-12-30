@@ -1,5 +1,3 @@
-Index
- · HTML
 <!doctype html>
 <html lang="en">
 <head>
@@ -27,6 +25,7 @@ progress{width:100%;accent-color:var(--leaf)}
 .map button{position:absolute;width:64px;height:64px;padding:0;background:var(--bg);color:var(--ink);border:3px solid var(--leaf);border-radius:10px}
 .map button.done{background:var(--leaf);color:var(--on)}
 .map button.locked{border:3px dashed var(--line);opacity:.6}
+.map button.selected{outline:4px solid #f2b01e;outline-offset:3px;opacity:1}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -54,7 +53,7 @@ const db = supabase.createClient(CONFIG.url, CONFIG.key);
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), {textContent: text, className: cls || ""});
 $("submit").href = CONFIG.form;
- 
+
 function drawTree(tasks, done, level) {
   const codes = new Set(tasks.map(x => x.code)), kids = {}, pos = {};
   for (const x of tasks) (kids[codes.has(x.requires) ? x.requires : ""] ||= []).push(x);
@@ -89,7 +88,11 @@ function drawTree(tasks, done, level) {
     const why = state === "done" ? "Completed" : !locked ? "Unlocked"
       : x.requires ? "Locked: complete " + x.requires + " first" : "Locked: reach skill level " + x.level;
     node.setAttribute("aria-label", `${x.code}: ${x.name}, ${why}`);
-    node.onclick = () => $("info").textContent = `${x.code}: ${x.name} (${x.category}, ${x.type}, ${x.xp} XP). ${why}.`;
+    node.onclick = () => {
+      map.querySelector(".selected")?.classList.remove("selected");
+      node.classList.add("selected");
+      $("info").textContent = `${x.code}: ${x.name} (${x.category}, ${x.type}, ${x.xp} XP). ${why}.`;
+    };
     map.append(node);
   }
   $("tree").append(map);
