@@ -22,8 +22,8 @@ progress{width:100%;accent-color:var(--leaf)}
 .cube{overflow:auto;max-height:70vh;border:2px solid var(--line);border-radius:8px;background:var(--card)}
 .map{position:relative}.map svg{position:absolute;inset:0;fill:none;stroke:var(--line);stroke-width:4}
 .map path.on{stroke:var(--leaf)}
-.map button{position:absolute;width:64px;height:64px;padding:0;background:var(--bg);color:var(--ink);border:3px solid var(--leaf);border-radius:10px}
-.map button.done{background:var(--leaf);color:var(--on)}
+.map button{position:absolute;width:64px;height:64px;padding:0;background:var(--bg);color:var(--ink);border:3px solid var(--c);border-radius:10px}
+.map button.done{background:var(--c);color:#fff}
 .map button.locked{border:3px dashed var(--line);opacity:.6}
 .map button.selected{outline:4px solid #f2b01e;outline-offset:3px;opacity:1}
 [hidden]{display:none!important}
@@ -32,6 +32,7 @@ progress{width:100%;accent-color:var(--leaf)}
 <body>
 <h1>Skills Contest</h1>
 <p id="msg" role="status"></p>
+<button id="openlogin" aria-controls="login" hidden>Log in</button>
 <form id="login" hidden>
   <input id="email" type="email" placeholder="Email" aria-label="Email" required autocomplete="username">
   <input id="password" type="password" placeholder="Password" aria-label="Password" required autocomplete="current-password">
@@ -43,9 +44,11 @@ progress{width:100%;accent-color:var(--leaf)}
   <form id="pwform" hidden><input id="newpw" type="password" minlength="8" required placeholder="New password" aria-label="New password"><button>Save password</button></form>
   <h2 id="level"></h2><progress id="bar" aria-label="Progress to next level"></progress>
   <p id="stats"></p>
-  <h2>Skill tree</h2><p id="info" role="status">Select a task to see its details.</p><div class="cube" id="tree"></div>
-  <h2>Your approved results</h2><div class="scroll"><table id="history"></table></div>
 </main>
+  <h2>Skill tree</h2><p id="info" role="status">Select a task to see its details.</p><div class="cube" id="tree"></div>
+<section id="mine" hidden>
+  <h2>Your approved results</h2><div class="scroll"><table id="history"></table></div>
+</section>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script>
@@ -54,7 +57,8 @@ const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), {textContent: text, className: cls || ""});
 $("submit").href = CONFIG.form;
 
-function drawTree(tasks, done, level) {
+const COLORS = {"Win matches":"#d9a400","Pass gaps":"#3f9b3a","Use Powers":"#3b6fe0","Survive":"#9b3fb5","Cut off opponents":"#d13b32","Outlive Opponents":"#d9569a"};
+function drawTree(tasks, done, level, visitor) {
   const codes = new Set(tasks.map(x => x.code)), kids = {}, pos = {};
   for (const x of tasks) (kids[codes.has(x.requires) ? x.requires : ""] ||= []).push(x);
   let rows = 0, cols = 0;
@@ -81,12 +85,14 @@ function drawTree(tasks, done, level) {
       if (done.has(x.requires)) line.setAttribute("class", "on");
       svg.append(line);
     }
-    const locked = x.requires ? !done.has(x.requires) : x.type === "PR" && x.level > level;
+    const needsTask = x.requires && !done.has(x.requires);
+    const locked = !visitor && (needsTask || (x.type === "PR" && x.level > level));
     const state = done.has(x.code) ? "done" : locked ? "locked" : "open";
     const node = el("button", x.code, state);
+    node.style.setProperty("--c", COLORS[x.category] || "var(--leaf)");
     node.style.left = p.x + "px"; node.style.top = p.y + "px";
-    const why = state === "done" ? "Completed" : !locked ? "Unlocked"
-      : x.requires ? "Locked: complete " + x.requires + " first" : "Locked: reach skill level " + x.level;
+    const why = visitor ? (x.requires ? "Requires " + x.requires : "Starting task") : state === "done" ? "Completed" : !locked ? "Unlocked"
+      : needsTask ? "Locked: complete " + x.requires + " first" : "Locked: reach skill level " + x.level;
     node.setAttribute("aria-label", `${x.code}: ${x.name}, ${why}`);
     node.onclick = () => {
       map.querySelector(".selected")?.classList.remove("selected");
@@ -99,9 +105,16 @@ function drawTree(tasks, done, level) {
 }
 async function show() {
   const {data: {session}} = await db.auth.getSession();
-  $("login").hidden = !!session; $("app").hidden = !session;
+  $("login").hidden = true; $("openlogin").hidden = !!session;
+  $("app").hidden = $("mine").hidden = !session;
+  $("info").textContent = "Select a task to see its details.";
   $("tree").replaceChildren(); $("history").replaceChildren();
-  if (!session) return;
+  if (!session) {
+    const {data, error} = await db.from("tasks").select("*").order("level").order("code");
+    if (error) return $("msg").textContent = "Couldn’t load the skill tree. Reload to try again.";
+    $("tree").replaceChildren();
+    return drawTree(data, new Set(), 0, true);
+  }
   const [t, r] = await Promise.all([
     db.from("tasks").select("*").order("level").order("code"),
     db.from("my_results").select("*").order("created_at", {ascending: false})
@@ -115,6 +128,7 @@ async function show() {
   $("level").textContent = "Skill level " + level;
   $("bar").value = next ? (xp - base) / (next - base) : 1;
   $("stats").textContent = `${xp} XP, ${points.toFixed(1)} points, ${done.size} of ${t.data.length} tasks completed`;
+  $("tree").replaceChildren();
   drawTree(t.data, done, level);
   if (!r.data.length) $("history").append(el("caption", "No approved results yet. Submit your first one above."));
   else for (const cells of [["Task", "Value", "Points", "Date"], ...r.data.map(x => [x.name, x.value, x.points, new Date(x.created_at).toLocaleDateString()])]) {
@@ -127,6 +141,7 @@ $("login").onsubmit = async e => {
   $("msg").textContent = error ? error.message : "";
   if (!error) { $("password").value = ""; show(); }
 };
+$("openlogin").onclick = () => { $("login").hidden = !$("login").hidden; if (!$("login").hidden) $("email").focus(); };
 $("logout").onclick = async () => { await db.auth.signOut(); $("msg").textContent = ""; show(); };
 $("pw").onclick = () => $("pwform").hidden = !$("pwform").hidden;
 $("pwform").onsubmit = async e => {
