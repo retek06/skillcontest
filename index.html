@@ -26,11 +26,18 @@ progress{width:100%;accent-color:var(--leaf)}
 .map button.done{background:var(--c);color:#fff}
 .map button.locked{border:3px dashed var(--line);opacity:.6}
 .map button.selected{outline:4px solid #f2b01e;outline-offset:3px;opacity:1}
+.top{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+dialog{width:min(32rem,90vw);max-height:80vh;background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:8px}
+dialog::backdrop{background:#0009}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
-<h1>Skills Contest</h1>
+<div class="top"><h1>Skills Contest</h1><button id="openboard" aria-haspopup="dialog">Leaderboard</button></div>
+<dialog id="boardbox" aria-labelledby="boardtitle">
+  <div class="top"><h2 id="boardtitle">Leaderboard</h2><button id="closeboard">Close</button></div>
+  <div class="scroll"><table id="board"></table></div>
+</dialog>
 <p id="msg" role="status"></p>
 <button id="openlogin" aria-controls="login" hidden>Log in</button>
 <form id="login" hidden>
@@ -103,6 +110,22 @@ function drawTree(tasks, done, level, visitor) {
   }
   $("tree").append(map);
 }
+async function drawBoard() {
+  const {data, error} = await db.rpc("leaderboard");
+  const table = $("board");
+  table.replaceChildren();
+  if (error) return table.append(el("caption", "Couldn’t load the leaderboard. Reload to try again."));
+  if (!data.length) return table.append(el("caption", "No players yet."));
+  let rank = 0;
+  const rows = data.map((p, i) => {
+    const prev = data[i - 1];
+    if (!prev || prev.xp !== p.xp || prev.tasks !== p.tasks) rank = i + 1;
+    return [rank, p.name, p.tasks, p.xp];
+  });
+  for (const cells of [["Rank", "Player", "Tasks completed", "XP"], ...rows]) {
+    const tr = el("tr", ""); tr.append(...cells.map(c => el("td", c))); table.append(tr);
+  }
+}
 async function show() {
   const {data: {session}} = await db.auth.getSession();
   $("login").hidden = true; $("openlogin").hidden = !!session;
@@ -142,6 +165,9 @@ $("login").onsubmit = async e => {
   if (!error) { $("password").value = ""; show(); }
 };
 $("openlogin").onclick = () => { $("login").hidden = !$("login").hidden; if (!$("login").hidden) $("email").focus(); };
+$("openboard").onclick = () => { $("boardbox").showModal(); drawBoard(); };
+$("closeboard").onclick = () => $("boardbox").close();
+$("boardbox").onclick = e => { if (e.target === $("boardbox")) $("boardbox").close(); };
 $("logout").onclick = async () => { await db.auth.signOut(); $("msg").textContent = ""; show(); };
 $("pw").onclick = () => $("pwform").hidden = !$("pwform").hidden;
 $("pwform").onsubmit = async e => {
