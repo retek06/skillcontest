@@ -1,3 +1,5 @@
+Index
+ · HTML
 <!doctype html>
 <html lang="en">
 <head>
@@ -19,6 +21,12 @@ progress{width:100%;accent-color:var(--leaf)}
 .done{border-color:var(--leaf);background:var(--leaf);color:var(--on)}
 .locked{opacity:.5;border-style:dashed}
 .scroll{overflow-x:auto}td,th{padding:.4rem .8rem;text-align:left;border-bottom:1px solid var(--line)}
+.cube{overflow:auto;max-height:70vh;border:2px solid var(--line);border-radius:8px;background:var(--card)}
+.map{position:relative}.map svg{position:absolute;inset:0;fill:none;stroke:var(--line);stroke-width:4}
+.map path.on{stroke:var(--leaf)}
+.map button{position:absolute;width:64px;height:64px;padding:0;background:var(--bg);color:var(--ink);border:3px solid var(--leaf);border-radius:10px}
+.map button.done{background:var(--leaf);color:var(--on)}
+.map button.locked{border:3px dashed var(--line);opacity:.6}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -36,7 +44,7 @@ progress{width:100%;accent-color:var(--leaf)}
   <form id="pwform" hidden><input id="newpw" type="password" minlength="8" required placeholder="New password" aria-label="New password"><button>Save password</button></form>
   <h2 id="level"></h2><progress id="bar" aria-label="Progress to next level"></progress>
   <p id="stats"></p>
-  <h2>Skill tree</h2><div id="tree"></div>
+  <h2>Skill tree</h2><p id="info" role="status">Select a task to see its details.</p><div class="cube" id="tree"></div>
   <h2>Your approved results</h2><div class="scroll"><table id="history"></table></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -47,6 +55,45 @@ const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), {textContent: text, className: cls || ""});
 $("submit").href = CONFIG.form;
  
+function drawTree(tasks, done, level) {
+  const codes = new Set(tasks.map(x => x.code)), kids = {}, pos = {};
+  for (const x of tasks) (kids[codes.has(x.requires) ? x.requires : ""] ||= []).push(x);
+  let rows = 0, cols = 0;
+  const place = (x, col) => {
+    const ys = (kids[x.code] || []).map(k => place(k, col + 1));
+    const y = ys.length ? (ys[0] + ys.at(-1)) / 2 : rows++;
+    pos[x.code] = {x: 20 + col * 100, y: 20 + y * 84};
+    cols = Math.max(cols, col + 1);
+    return y;
+  };
+  (kids[""] || []).forEach(x => place(x, 0));
+  const map = el("div", "", "map"), ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  map.style.width = cols * 100 + 20 + "px"; map.style.height = rows * 84 + 20 + "px";
+  svg.setAttribute("width", "100%"); svg.setAttribute("height", "100%");
+  map.append(svg);
+  for (const x of tasks) {
+    const p = pos[x.code];
+    if (!p) continue;
+    const from = pos[x.requires];
+    if (from) {
+      const line = document.createElementNS(ns, "path");
+      line.setAttribute("d", `M${from.x + 64} ${from.y + 32}h18V${p.y + 32}H${p.x}`);
+      if (done.has(x.requires)) line.setAttribute("class", "on");
+      svg.append(line);
+    }
+    const locked = x.requires ? !done.has(x.requires) : x.type === "PR" && x.level > level;
+    const state = done.has(x.code) ? "done" : locked ? "locked" : "open";
+    const node = el("button", x.code, state);
+    node.style.left = p.x + "px"; node.style.top = p.y + "px";
+    const why = state === "done" ? "Completed" : !locked ? "Unlocked"
+      : x.requires ? "Locked: complete " + x.requires + " first" : "Locked: reach skill level " + x.level;
+    node.setAttribute("aria-label", `${x.code}: ${x.name}, ${why}`);
+    node.onclick = () => $("info").textContent = `${x.code}: ${x.name} (${x.category}, ${x.type}, ${x.xp} XP). ${why}.`;
+    map.append(node);
+  }
+  $("tree").append(map);
+}
 async function show() {
   const {data: {session}} = await db.auth.getSession();
   $("login").hidden = !!session; $("app").hidden = !session;
@@ -65,20 +112,7 @@ async function show() {
   $("level").textContent = "Skill level " + level;
   $("bar").value = next ? (xp - base) / (next - base) : 1;
   $("stats").textContent = `${xp} XP, ${points.toFixed(1)} points, ${done.size} of ${t.data.length} tasks completed`;
-  for (let l = 1; l <= 10; l++) {
-    const tasks = t.data.filter(x => x.level === l);
-    if (!tasks.length) continue;
-    const row = el("div", "", "row");
-    row.append(el("b", "Level " + l));
-    for (const x of tasks) {
-      const locked = x.type === "PR" && x.level > level;
-      const state = done.has(x.code) ? "done" : locked ? "locked" : "";
-      const box = el("div", `${x.code}: ${x.name} (${x.category}, ${x.type})`, "task " + state);
-      if (state) box.append(el("div", state === "done" ? "Completed" : "Locked"));
-      row.append(box);
-    }
-    $("tree").append(row);
-  }
+  drawTree(t.data, done, level);
   if (!r.data.length) $("history").append(el("caption", "No approved results yet. Submit your first one above."));
   else for (const cells of [["Task", "Value", "Points", "Date"], ...r.data.map(x => [x.name, x.value, x.points, new Date(x.created_at).toLocaleDateString()])]) {
     const tr = el("tr", ""); tr.append(...cells.map(c => el("td", c))); $("history").append(tr);
