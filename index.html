@@ -1,0 +1,106 @@
+Index
+ · HTML
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skills Contest</title>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#eef4ef;--ink:#14261c;--card:#fff;--line:#b9ccbd;--leaf:#1f7a45;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#102019;--ink:#e4f1e7;--card:#182d22;--line:#365343;--leaf:#72d68f;--on:#102019}}
+body{margin:0 auto;max-width:56rem;padding:1.25rem;background:var(--bg);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
+h1,h2,b{font-family:"Chakra Petch",sans-serif}
+input,button,.btn{font:inherit;padding:.6rem .8rem;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink)}
+button,.btn{background:var(--leaf);color:var(--on);cursor:pointer;text-decoration:none}
+form{display:grid;gap:.6rem;max-width:20rem}
+progress{width:100%;accent-color:var(--leaf)}
+.row{display:flex;flex-wrap:wrap;gap:.5rem;margin:.5rem 0;align-items:center}
+.task{border:2px solid var(--line);background:var(--card);border-radius:4px;padding:.4rem .6rem;width:10rem;font-size:.85rem}
+.done{border-color:var(--leaf);background:var(--leaf);color:var(--on)}
+.locked{opacity:.5;border-style:dashed}
+.scroll{overflow-x:auto}td,th{padding:.4rem .8rem;text-align:left;border-bottom:1px solid var(--line)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>Skills Contest</h1>
+<p id="msg" role="status"></p>
+<form id="login" hidden>
+  <input id="email" type="email" placeholder="Email" aria-label="Email" required autocomplete="username">
+  <input id="password" type="password" placeholder="Password" aria-label="Password" required autocomplete="current-password">
+  <button>Log in</button>
+</form>
+<main id="app" hidden>
+  <div class="row"><a class="btn" id="submit" target="_blank" rel="noopener">Submit a result</a>
+    <button id="pw">Change password</button><button id="logout">Log out</button></div>
+  <form id="pwform" hidden><input id="newpw" type="password" minlength="8" required placeholder="New password" aria-label="New password"><button>Save password</button></form>
+  <h2 id="level"></h2><progress id="bar" aria-label="Progress to next level"></progress>
+  <p id="stats"></p>
+  <h2>Skill tree</h2><div id="tree"></div>
+  <h2>Your approved results</h2><div class="scroll"><table id="history"></table></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const db = supabase.createClient(CONFIG.url, CONFIG.key);
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => Object.assign(document.createElement(tag), {textContent: text, className: cls || ""});
+$("submit").href = CONFIG.form;
+ 
+async function show() {
+  const {data: {session}} = await db.auth.getSession();
+  $("login").hidden = !!session; $("app").hidden = !session;
+  $("tree").replaceChildren(); $("history").replaceChildren();
+  if (!session) return;
+  const [t, r] = await Promise.all([
+    db.from("tasks").select("*").order("level").order("code"),
+    db.from("my_results").select("*").order("created_at", {ascending: false})
+  ]);
+  if (t.error || r.error) return $("msg").textContent = "Couldn’t load your progress. Reload to try again.";
+  const xp = r.data.reduce((s, x) => s + Number(x.xp), 0);
+  const points = r.data.reduce((s, x) => s + Number(x.points), 0);
+  const level = CONFIG.levelXp.filter(n => xp >= n).length;
+  const done = new Set(r.data.map(x => x.task_code));
+  const next = CONFIG.levelXp[level], base = CONFIG.levelXp[level - 1];
+  $("level").textContent = "Skill level " + level;
+  $("bar").value = next ? (xp - base) / (next - base) : 1;
+  $("stats").textContent = `${xp} XP, ${points.toFixed(1)} points, ${done.size} of ${t.data.length} tasks completed`;
+  for (let l = 1; l <= 10; l++) {
+    const tasks = t.data.filter(x => x.level === l);
+    if (!tasks.length) continue;
+    const row = el("div", "", "row");
+    row.append(el("b", "Level " + l));
+    for (const x of tasks) {
+      const locked = x.type === "PR" && x.level > level;
+      const state = done.has(x.code) ? "done" : locked ? "locked" : "";
+      const box = el("div", `${x.code}: ${x.name} (${x.category}, ${x.type})`, "task " + state);
+      if (state) box.append(el("div", state === "done" ? "Completed" : "Locked"));
+      row.append(box);
+    }
+    $("tree").append(row);
+  }
+  if (!r.data.length) $("history").append(el("caption", "No approved results yet. Submit your first one above."));
+  else for (const cells of [["Task", "Value", "Points", "Date"], ...r.data.map(x => [x.name, x.value, x.points, new Date(x.created_at).toLocaleDateString()])]) {
+    const tr = el("tr", ""); tr.append(...cells.map(c => el("td", c))); $("history").append(tr);
+  }
+}
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  const {error} = await db.auth.signInWithPassword({email: $("email").value, password: $("password").value});
+  $("msg").textContent = error ? error.message : "";
+  if (!error) { $("password").value = ""; show(); }
+};
+$("logout").onclick = async () => { await db.auth.signOut(); $("msg").textContent = ""; show(); };
+$("pw").onclick = () => $("pwform").hidden = !$("pwform").hidden;
+$("pwform").onsubmit = async e => {
+  e.preventDefault();
+  const {error} = await db.auth.updateUser({password: $("newpw").value});
+  $("msg").textContent = error ? error.message : "Password saved.";
+  if (!error) { $("newpw").value = ""; $("pwform").hidden = true; }
+};
+show();
+</script>
+</body>
+</html>
