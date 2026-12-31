@@ -139,7 +139,7 @@ async function drawBoard() {
   let rank = 0;
   const rows = data.map((p, i) => {
     const prev = data[i - 1];
-    if (!prev || prev.xp !== p.xp || prev.tasks !== p.tasks) rank = i + 1;
+    if (!prev || Number(prev.points) !== Number(p.points)) rank = i + 1;
     return [rank, p.name, p.tasks, p.xp];
   });
   for (const cells of [["Rank", "Player", "Tasks completed", "XP"], ...rows]) {
