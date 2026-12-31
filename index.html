@@ -184,7 +184,7 @@ async function show() {
   const me = await db.from("players").select("name").ilike("email", session.user.email.replace(/[\\%_]/g, "\\$&")).limit(1).maybeSingle();
   const first = r.data.at(-1);
   $("subname").value = me.data?.name || session.user.email;
-  $("subtask").replaceChildren(new Option("Choose a task", ""), ...t.data.map(x => new Option(`${x.code}: ${x.name}`, x.code)));
+  $("subtask").replaceChildren(new Option("Choose a task", ""), ...t.data.filter(x => (!x.requires || done.has(x.requires)) && (x.type !== "PR" || x.level <= level) && !(x.type === "N" && done.has(x.code))).map(x => new Option(`${x.code}: ${x.name}`, x.code)));
   $("adminlink").hidden = !(await db.rpc("is_admin")).data;
   checkNews();
   $("username").textContent = me.data?.name || "Name not set";
