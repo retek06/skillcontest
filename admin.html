@@ -13,8 +13,10 @@ input,button{font:inherit;padding:.4rem;margin:.2rem}
 </head>
 <body>
 <p><a href="./">Back to the site</a></p>
-<h1>Pending submissions</h1>
 <p id="msg" role="status"></p>
+<h1>Sign-up requests</h1>
+<div id="signups"></div>
+<h1>Pending submissions</h1>
 <div id="list"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
@@ -24,10 +26,30 @@ const $ = id => document.getElementById(id);
 const el = (tag, text) => Object.assign(document.createElement(tag), {textContent: text});
 const field = (hint, type) => Object.assign(document.createElement("input"), {placeholder: hint, type, step: "any", ariaLabel: hint});
 
+async function loadSignups() {
+  const {data, error} = await db.from("signup_requests").select("*").eq("status", "pending").order("created_at");
+  $("signups").replaceChildren();
+  if (error) return $("signups").append(el("p", "Couldn’t load sign-ups."));
+  if (!data.length) return $("signups").append(el("p", "No requests."));
+  for (const x of data) {
+    const card = el("article", ""), yes = el("button", "Approve"), no = el("button", "Decline");
+    const decide = async approve => {
+      yes.disabled = no.disabled = true;
+      const r = await db.functions.invoke("review-signup", {body: {id: x.id, approve}});
+      const problem = r.error?.message || r.data?.error;
+      $("msg").textContent = problem || (approve ? `Account created for ${x.username}. Tell them on Discord.` : "Declined.");
+      if (problem) yes.disabled = no.disabled = false; else loadSignups();
+    };
+    yes.onclick = () => decide(true); no.onclick = () => decide(false);
+    card.append(el("b", x.username), el("p", `${x.email}, Discord: ${x.discord}`), yes, no);
+    $("signups").append(card);
+  }
+}
 async function load() {
   $("list").replaceChildren();
   const admin = await db.rpc("is_admin");
   if (!admin.data) return $("msg").textContent = "Admins only. Log in on the main page with an admin account.";
+  loadSignups();
   const [s, p] = await Promise.all([
     db.from("submissions").select("*, tasks(name)").eq("status", "pending").order("created_at"),
     db.from("players").select("*")
