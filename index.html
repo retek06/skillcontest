@@ -29,6 +29,7 @@ progress{width:100%;accent-color:var(--leaf)}
 .top{display:flex;justify-content:space-between;align-items:center;gap:1rem}
 dialog{width:min(32rem,90vw);max-height:80vh;background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:8px}
 dialog::backdrop{background:#0009}
+.profile{background:var(--card);border:2px solid var(--leaf);border-radius:8px;padding:.5rem 1rem;margin-bottom:.75rem}.profile h2{margin:0}.profile p{margin:.25rem 0}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -46,11 +47,16 @@ dialog::backdrop{background:#0009}
   <button>Log in</button>
 </form>
 <main id="app" hidden>
+  <section class="profile" aria-label="Your profile">
+    <h2 id="username"></h2><b id="level"></b>
+    <progress id="bar" aria-label="Progress to next level"></progress>
+    <div id="xptext"></div>
+    <p>First completed task: <b id="first"></b></p>
+    <p>Completed tasks: <b id="count"></b> &nbsp; Points: <b id="points"></b></p>
+  </section>
   <div class="row"><a class="btn" id="submit" target="_blank" rel="noopener">Submit a result</a>
     <button id="pw">Change password</button><button id="logout">Log out</button></div>
   <form id="pwform" hidden><input id="newpw" type="password" minlength="8" required placeholder="New password" aria-label="New password"><button>Save password</button></form>
-  <h2 id="level"></h2><progress id="bar" aria-label="Progress to next level"></progress>
-  <p id="stats"></p>
 </main>
   <h2>Skill tree</h2><p id="info" role="status">Select a task to see its details.</p><div class="cube" id="tree"></div>
 <section id="mine" hidden>
@@ -150,7 +156,13 @@ async function show() {
   const next = CONFIG.levelXp[level], base = CONFIG.levelXp[level - 1];
   $("level").textContent = "Skill level " + level;
   $("bar").value = next ? (xp - base) / (next - base) : 1;
-  $("stats").textContent = `${xp} XP, ${points.toFixed(1)} points, ${done.size} of ${t.data.length} tasks completed`;
+  const me = await db.from("players").select("name").limit(1).maybeSingle();
+  const first = r.data.at(-1);
+  $("username").textContent = me.data?.name || "Name not set";
+  $("xptext").textContent = next ? `${xp} / ${next} XP` : `${xp} XP (top level)`;
+  $("first").textContent = first ? `${first.task_code}: ${first.name}` : "None yet";
+  $("count").textContent = `${done.size} of ${t.data.length}`;
+  $("points").textContent = points.toFixed(1);
   $("tree").replaceChildren();
   drawTree(t.data, done, level);
   if (!r.data.length) $("history").append(el("caption", "No approved results yet. Submit your first one above."));
