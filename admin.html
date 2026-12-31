@@ -35,7 +35,7 @@ async function loadSignups() {
     const card = el("article", ""), yes = el("button", "Approve"), no = el("button", "Decline");
     const decide = async approve => {
       yes.disabled = no.disabled = true;
-      const r = await db.functions.invoke("review-signup", {body: {id: x.id, approve}});
+      const r = await db.functions.invoke("hyper-worker", {body: {id: x.id, approve}});
       const problem = r.error?.message || r.data?.error;
       $("msg").textContent = problem || (approve ? `Account created for ${x.username}. Tell them on Discord.` : "Declined.");
       if (problem) yes.disabled = no.disabled = false; else loadSignups();
