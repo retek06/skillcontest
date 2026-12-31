@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skills Contest admin</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0 auto;max-width:44rem;padding:1.25rem;font:1rem/1.5 system-ui,sans-serif}
+article{border:1px solid #888;border-radius:8px;padding:.75rem;margin:.75rem 0}
+input,button{font:inherit;padding:.4rem;margin:.2rem}
+</style>
+</head>
+<body>
+<p><a href="./">Back to the site</a></p>
+<h1>Pending submissions</h1>
+<p id="msg" role="status"></p>
+<div id="list"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const db = supabase.createClient(CONFIG.url, CONFIG.key);
+const $ = id => document.getElementById(id);
+const el = (tag, text) => Object.assign(document.createElement(tag), {textContent: text});
+const field = (hint, type) => Object.assign(document.createElement("input"), {placeholder: hint, type, step: "any", ariaLabel: hint});
+
+async function load() {
+  $("list").replaceChildren();
+  const admin = await db.rpc("is_admin");
+  if (!admin.data) return $("msg").textContent = "Admins only. Log in on the main page with an admin account.";
+  const [s, p] = await Promise.all([
+    db.from("submissions").select("*, tasks(name)").eq("status", "pending").order("created_at"),
+    db.from("players").select("*")
+  ]);
+  if (s.error || p.error) return $("msg").textContent = "Couldn’t load submissions. Reload to try again.";
+  if (!s.data.length) $("list").append(el("p", "Nothing to review."));
+  for (const x of s.data) {
+    const card = el("article", "");
+    const name = p.data.find(y => y.email.toLowerCase() === x.email.toLowerCase())?.name || x.email;
+    const link = Object.assign(el("a", "Open highlight or replay"), {href: x.link, target: "_blank", rel: "noopener noreferrer"});
+    const score = field("Score", "number"), bonus = field("Bonus", "number"), note = field("Message (optional)", "text");
+    const decide = async approve => {
+      if (approve && score.value === "") return $("msg").textContent = "Enter a score before approving.";
+      card.querySelectorAll("button").forEach(b => b.disabled = true);
+      const {error} = await db.rpc("review", {sub_id: x.id, approve, score: score.value === "" ? null : Number(score.value), extra: Number(bonus.value), message: note.value});
+      $("msg").textContent = error ? error.message : (approve ? "Approved." : "Declined.");
+      if (error) card.querySelectorAll("button").forEach(b => b.disabled = false);
+      else load();
+    };
+    const yes = el("button", "Approve"), no = el("button", "Decline");
+    yes.onclick = () => decide(true); no.onclick = () => decide(false);
+    card.append(el("b", `${name}: task ${x.task_code}, ${x.tasks.name}`), el("br", ""), link, el("br", ""), score, bonus, note, yes, no);
+    $("list").append(card);
+  }
+}
+load();
+</script>
+</body>
+</html>
