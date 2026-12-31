@@ -30,7 +30,7 @@ progress{width:100%;accent-color:var(--leaf)}
 dialog{width:min(32rem,90vw);max-height:80vh;background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:8px}
 dialog::backdrop{background:#0009}
 .profile{background:var(--card);border:2px solid var(--leaf);border-radius:8px;padding:.5rem 1rem;margin-bottom:.75rem}.profile h2{margin:0}.profile p{margin:.25rem 0}
-.score{float:right;margin-left:1rem;color:var(--leaf)}.score b{font-size:3rem;line-height:1.1}
+.score{color:var(--leaf);line-height:1}.score b{font-size:3rem;line-height:1}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -49,9 +49,7 @@ dialog::backdrop{background:#0009}
 </form>
 <main id="app" hidden>
   <section class="profile" aria-label="Your profile">
-    <h2 id="username"></h2>
-    <div class="score"><b id="points" title="Points"></b></div>
-    <b id="level"></b>
+    <div class="top"><div><h2 id="username"></h2><b id="level"></b></div><div class="score"><b id="points" title="Points"></b></div></div>
     <progress id="bar" aria-label="Progress to next level"></progress>
     <div id="xptext"></div>
     <p>First completed task: <b id="first"></b></p>
