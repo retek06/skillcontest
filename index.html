@@ -50,12 +50,30 @@ dialog::backdrop{background:#0009}
   <h2 id="newstitle">Submission update</h2><div id="newslist"></div>
   <form method="dialog"><button>OK</button></form>
 </dialog>
+<dialog id="signbox" aria-labelledby="signtitle">
+  <h2 id="signtitle">Sign up</h2>
+  <form id="signform">
+    <label>Email <input id="semail" type="email" required></label>
+    <label>In-game username <input id="sname" maxlength="30" required></label>
+    <label>Discord tag <input id="sdiscord" minlength="2" maxlength="40" required></label>
+    <p id="signerr" role="alert"></p>
+    <button>Send request</button><button type="button" id="signclose">Cancel</button>
+  </form>
+</dialog>
+<dialog id="firstpw" aria-labelledby="firsttitle">
+  <h2 id="firsttitle">Choose your own password</h2>
+  <form id="firstform">
+    <input id="firstnew" type="password" minlength="8" required aria-label="New password" placeholder="New password" autocomplete="new-password">
+    <p id="firsterr" role="alert"></p><button>Save</button>
+  </form>
+</dialog>
 <dialog id="boardbox" aria-labelledby="boardtitle">
   <div class="top"><h2 id="boardtitle">Leaderboard</h2><button id="closeboard">Close</button></div>
   <div class="scroll"><table id="board"></table></div>
 </dialog>
 <p id="msg" role="status"></p>
 <button id="openlogin" aria-controls="login" hidden>Log in</button>
+<button id="opensign" hidden>Sign up</button>
 <form id="login" hidden>
   <input id="email" type="email" placeholder="Email" aria-label="Email" required autocomplete="username">
   <input id="password" type="password" placeholder="Password" aria-label="Password" required autocomplete="current-password">
@@ -159,7 +177,8 @@ async function checkNews() {
 }
 async function show() {
   const {data: {session}} = await db.auth.getSession();
-  $("login").hidden = true; $("openlogin").hidden = !!session;
+  $("login").hidden = true; $("openlogin").hidden = $("opensign").hidden = !!session;
+  if (session?.user.user_metadata.must_change && !$("firstpw").open) $("firstpw").showModal();
   $("app").hidden = $("mine").hidden = !session;
   $("info").textContent = "Select a task to see its details.";
   $("tree").replaceChildren(); $("history").replaceChildren();
@@ -222,6 +241,23 @@ $("subform").onsubmit = async e => {
 };
 $("news").onclose = async () => { await db.rpc("mark_seen", {ids: newsIds}); show(); };
 setInterval(checkNews, 60000);
+$("opensign").onclick = () => { $("signerr").textContent = ""; $("signbox").showModal(); };
+$("signclose").onclick = () => $("signbox").close();
+$("signform").onsubmit = async e => {
+  e.preventDefault();
+  const {error} = await db.from("signup_requests").insert({email: $("semail").value.trim().toLowerCase(), username: $("sname").value.trim(), discord: $("sdiscord").value.trim()});
+  if (error) return $("signerr").textContent = error.code === "23505" ? "A request for this email is already waiting." : "Couldn’t send it: " + error.message;
+  $("signform").reset(); $("signbox").close(); $("msg").textContent = "Request sent. An admin will review it.";
+};
+$("firstpw").oncancel = e => e.preventDefault();
+$("firstform").onsubmit = async e => {
+  e.preventDefault();
+  const password = $("firstnew").value;
+  if (password === "skillscontest") return $("firsterr").textContent = "Choose a different password.";
+  const {error} = await db.auth.updateUser({password, data: {must_change: false}});
+  if (error) return $("firsterr").textContent = error.message;
+  $("firstform").reset(); $("firstpw").close(); $("msg").textContent = "Password saved.";
+};
 $("logout").onclick = async () => { await db.auth.signOut(); $("msg").textContent = ""; show(); };
 $("pw").onclick = () => $("pwform").hidden = !$("pwform").hidden;
 $("pwform").onsubmit = async e => {
