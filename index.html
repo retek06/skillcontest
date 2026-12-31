@@ -10,9 +10,9 @@
 @media(prefers-color-scheme:dark){:root{--bg:#102019;--ink:#e4f1e7;--card:#182d22;--line:#365343;--leaf:#72d68f;--on:#102019}}
 body{margin:0 auto;max-width:56rem;padding:1.25rem;background:var(--bg);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
 h1,h2,b{font-family:"Chakra Petch",sans-serif}
-input,button,.btn{font:inherit;padding:.6rem .8rem;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink)}
+input,select,button,.btn{font:inherit;padding:.6rem .8rem;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink)}
 button,.btn{background:var(--leaf);color:var(--on);cursor:pointer;text-decoration:none}
-form{display:grid;gap:.6rem;max-width:20rem}
+form{display:grid;gap:.6rem;max-width:20rem}label{display:grid}select{width:100%;min-width:0}
 progress{width:100%;accent-color:var(--leaf)}
 .row{display:flex;flex-wrap:wrap;gap:.5rem;margin:.5rem 0;align-items:center}
 .task{border:2px solid var(--line);background:var(--card);border-radius:4px;padding:.4rem .6rem;width:10rem;font-size:.85rem}
@@ -36,6 +36,20 @@ dialog::backdrop{background:#0009}
 </head>
 <body>
 <div class="top"><h1>Skills Contest</h1><button id="openboard" aria-haspopup="dialog">Leaderboard</button></div>
+<dialog id="subbox" aria-labelledby="subtitle">
+  <h2 id="subtitle">Submit a result</h2>
+  <form id="subform">
+    <label>Username <input id="subname" readonly></label>
+    <label>Task <select id="subtask" required></select></label>
+    <label>Highlight or replay link <input id="sublink" type="url" pattern="https?://.*" required></label>
+    <p id="suberr" role="alert"></p>
+    <button>Send</button><button type="button" id="subclose">Cancel</button>
+  </form>
+</dialog>
+<dialog id="news" aria-labelledby="newstitle">
+  <h2 id="newstitle">Submission update</h2><div id="newslist"></div>
+  <form method="dialog"><button>OK</button></form>
+</dialog>
 <dialog id="boardbox" aria-labelledby="boardtitle">
   <div class="top"><h2 id="boardtitle">Leaderboard</h2><button id="closeboard">Close</button></div>
   <div class="scroll"><table id="board"></table></div>
@@ -54,7 +68,7 @@ dialog::backdrop{background:#0009}
     <div id="xptext"></div>
     <p>First completed task: <b id="first"></b></p>
     <p>Completed tasks: <b id="count"></b></p>
-  <div class="row"><a class="btn" id="submit" target="_blank" rel="noopener">Submit a result</a>
+  <div class="row"><button id="submit">Submit a result</button><a class="btn" id="adminlink" href="admin.html" hidden>Admin</a>
     <button id="pw">Change password</button><button id="logout">Log out</button></div>
   <form id="pwform" hidden><input id="newpw" type="password" minlength="8" required placeholder="New password" aria-label="New password"><button>Save password</button></form>
   </section>
@@ -69,7 +83,6 @@ dialog::backdrop{background:#0009}
 const db = supabase.createClient(CONFIG.url, CONFIG.key);
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), {textContent: text, className: cls || ""});
-$("submit").href = CONFIG.form;
 
 const COLORS = {"Win matches":"#d9a400","Pass gaps":"#3f9b3a","Use Powers":"#3b6fe0","Survive":"#9b3fb5","Cut off opponents":"#d13b32","Outlive Opponents":"#d9569a"};
 function drawTree(tasks, done, level, visitor) {
@@ -133,6 +146,17 @@ async function drawBoard() {
     const tr = el("tr", ""); tr.append(...cells.map(c => el("td", c))); table.append(tr);
   }
 }
+let newsIds = [];
+async function checkNews() {
+  const {data: {session}} = await db.auth.getSession();
+  if (!session || $("news").open) return;
+  const {data} = await db.from("submissions").select("*").eq("seen", false).neq("status", "pending")
+    .ilike("email", session.user.email.replace(/[\\%_]/g, "\\$&"));
+  if (!data?.length || $("news").open) return;
+  newsIds = data.map(x => x.id);
+  $("newslist").replaceChildren(...data.map(x => el("p", `Task ${x.task_code} was ${x.status}.${x.note ? " Message: " + x.note : ""}`)));
+  $("news").showModal();
+}
 async function show() {
   const {data: {session}} = await db.auth.getSession();
   $("login").hidden = true; $("openlogin").hidden = !!session;
@@ -157,8 +181,12 @@ async function show() {
   const next = CONFIG.levelXp[level], base = CONFIG.levelXp[level - 1];
   $("level").textContent = "Skill level " + level;
   $("bar").value = next ? (xp - base) / (next - base) : 1;
-  const me = await db.from("players").select("name").limit(1).maybeSingle();
+  const me = await db.from("players").select("name").ilike("email", session.user.email.replace(/[\\%_]/g, "\\$&")).limit(1).maybeSingle();
   const first = r.data.at(-1);
+  $("subname").value = me.data?.name || session.user.email;
+  $("subtask").replaceChildren(new Option("Choose a task", ""), ...t.data.map(x => new Option(`${x.code}: ${x.name}`, x.code)));
+  $("adminlink").hidden = !(await db.rpc("is_admin")).data;
+  checkNews();
   $("username").textContent = me.data?.name || "Name not set";
   $("xptext").textContent = next ? `${xp} / ${next} XP` : `${xp} XP (top level)`;
   $("first").textContent = first ? `${first.task_code}: ${first.name} (${new Date(first.created_at).toLocaleDateString()})` : "None yet";
@@ -181,6 +209,19 @@ $("openlogin").onclick = () => { $("login").hidden = !$("login").hidden; if (!$(
 $("openboard").onclick = () => { $("boardbox").showModal(); drawBoard(); };
 $("closeboard").onclick = () => $("boardbox").close();
 $("boardbox").onclick = e => { if (e.target === $("boardbox")) $("boardbox").close(); };
+$("submit").onclick = () => { $("suberr").textContent = ""; $("subbox").showModal(); };
+$("subclose").onclick = () => $("subbox").close();
+$("subform").onsubmit = async e => {
+  e.preventDefault();
+  const send = e.submitter; send.disabled = true;
+  const {error} = await db.from("submissions").insert({task_code: $("subtask").value, link: $("sublink").value.trim()});
+  send.disabled = false;
+  if (error) return $("suberr").textContent = "Couldn’t send it: " + error.message;
+  $("subform").reset(); $("subbox").close(); $("msg").textContent = "Submitted. An admin will review it.";
+  show();
+};
+$("news").onclose = async () => { await db.rpc("mark_seen", {ids: newsIds}); show(); };
+setInterval(checkNews, 60000);
 $("logout").onclick = async () => { await db.auth.signOut(); $("msg").textContent = ""; show(); };
 $("pw").onclick = () => $("pwform").hidden = !$("pwform").hidden;
 $("pwform").onsubmit = async e => {
